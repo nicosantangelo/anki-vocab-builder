@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Search Results - {{word}}</title>
+  <style>
+    body { padding: 20px; font-family: Arial, sans-serif; }
+    .form-control { margin: 10px 0; padding: 5px; width: 100%; }
+    .btn { padding: 10px; background: #4CAF50; color: white; border: none; cursor: pointer; margin: 5px; }
+    .btn-info { background: #17a2b8; }
+    .btn-outline-success { background: white; color: #4CAF50; border: 1px solid #4CAF50; }
+    .gallery { min-height: 200px; border: 1px solid #ddd; margin: 10px 0; padding: 10px; }
+    .d-flex { display: flex; gap: 10px; }
+    .w-25 { width: 25%; }
+    .text-muted { color: #6c757d; }
+    .text-danger { color: rgb(180, 17, 17); }
+    .section { margin-bottom: 20px; }
+    .row { display: flex; gap: 20px; }
+    .col { flex: 1; }
+  </style>
+</head>
+<body>
+  <form class="add-form">
+    <h2>Results for: {{word}}</h2>
+      
+    <div class="section">
+      <div>Language</div>
+      <input class="form-control w-25" id="language" name="language" type="text" value="{{language}}" disabled>
+    </div>
+
+
+    <div class="section">
+      <div>Pronunciation</div>
+      {{#if audioFilename}}
+        <audio id="pronunciationAudio" src="{{audioFilename}}" controls></audio>
+      {{/if}}
+    </div>
+
+    <div class="section">
+      <div>Image Search Query</div>
+      <input type="text" class="form-control w-25" id="image_query" name="image_query" value="{{word}}">
+      <button class="btn btn-outline-success" type="button" onclick="searchImages()">
+        Search Images
+      </button>
+      <div>
+        <label>
+          <input type="checkbox" id="use_stock_images" name="use_stock_images" checked>
+          Use Stock Images
+        </label>
+      </div>
+    </div>
+
+    <p class="text-muted">
+      Click on the images below to select them.<br>
+      You can also paste from your clipboard and drag images files into the right pane.<br>
+      Click on any selected images to remove them.
+    </p>
+
+    <div class="row section">
+      <div class="col">
+        <div class="gallery">
+          <p class="text-muted">Search Results</p>
+          <div id="searchResults"></div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="gallery">
+          <p class="text-muted">Images to Use</p>
+          <div id="selectedImages"></div>
+        </div>
+      </div>
+    </div>
+
+    <label for="notes">Notes</label>
+    <textarea class="form-control" id="notes" name="notes" rows="3"></textarea>
+
+    <div class="section">
+      <label>
+        <input type="checkbox" id="test_spelling" name="test_spelling">
+        Test Spelling
+      </label>
+    </div>
+
+    <button class="btn" type="button" onclick="addToAnki()">
+      Add to Anki
+    </button>
+    <div id="error" class="text-danger"></div>
+  </form>
+
+  <script>
+    (function() {
+      // Keep track of selected images
+      let selectedImages = [];
+      
+      async function searchImages() {
+        let query = document.getElementById('image_query').value;
+        const language = document.getElementById('language').value;
+        const useStockImages = document.getElementById('use_stock_images').checked;
+        const searchResultsDiv = document.getElementById('searchResults');
+        
+        searchResultsDiv.innerHTML = '<div>Loading images...</div>';
+        
+        try {
+          if (useStockImages) {
+            query = query + " stock photo";
+          }
+          
+          const response = await fetch(`/api/images?query=${encodeURIComponent(query)}&language=${language}`);
+          const images = await response.json();
+          
+          searchResultsDiv.innerHTML = images.map(imagePath => {
+            imagePath = imagePath.replace(/\s+/g, "_").replace(/'/g, ""); // from sanitize_word.js
+            return `
+              <img src="/${imagePath}" 
+                  style="width: 150px; height: 150px; object-fit: cover; margin: 5px; cursor: pointer;"
+                  onclick="selectImage('/${imagePath}')"
+                  alt="${query}"
+              >
+            `;
+          }).join('');
+        } catch (error) {
+          console.error('Error loading images:', error);
+          searchResultsDiv.innerHTML = '<div class="text-muted">Error loading images</div>';
+        }
+      }
+
+      function selectImage(imagePath) {
+        if (!selectedImages.includes(imagePath)) {
+          selectedImages.push(imagePath);
+          updateSelectedImagesDisplay();
+        }
+      }
+
+      function removeSelectedImage(imagePath) {
+        selectedImages = selectedImages.filter(img => img !== imagePath);
+        updateSelectedImagesDisplay();
+      }
+
+      function updateSelectedImagesDisplay() {
+        const selectedImagesDiv = document.getElementById('selectedImages');
+        selectedImagesDiv.innerHTML = selectedImages.map(imagePath => `
+          <img src="${imagePath}" 
+              style="width: 150px; height: 150px; object-fit: cover; margin: 5px; cursor: pointer;"
+              onclick="removeSelectedImage('${imagePath}')"
+              alt="selected image"
+          >
+        `).join('');
+      }
+
+      // Handle drag and drop
+      const selectedImagesDiv = document.getElementById('selectedImages');
+      
+      selectedImagesDiv.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      selectedImagesDiv.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        
+        const files = [...e.dataTransfer.files].filter(file => 
+          file.type.startsWith('image/')
+        );
+
+        for (const file of files) {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            selectedImages.push(e.target.result);
+            updateSelectedImagesDisplay();
+          };
+          reader.readAsDataURL(file);
+        }
+      });
+
+      document.addEventListener('paste', (e) => {
+        const items = e.clipboardData.items;
+        
+        for (const item of items) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            const reader = new FileReader();
+            reader.onload = (e) => {
+              selectedImages.push(e.target.result);
+              updateSelectedImagesDisplay();
+            };
+            reader.readAsDataURL(file);
+          }
+        }
+      });
+
+      async function addToAnki() {
+        const errorDiv = document.getElementById('error');
+        const addButton = document.querySelector('button[onclick="addToAnki()"]');
+        const originalText = addButton.innerHTML;
+
+        errorDiv.innerHTML = '';
+        addButton.innerHTML = 'Adding...';
+        addButton.disabled = true;
+
+        try {
+          const data = {
+            word: "{{word}}",
+            deck: "{{deckName}}",
+            language: "{{language}}",
+            audioFilename: "{{audioFilename}}",
+            notes: document.getElementById('notes').value,
+            test_spelling: document.getElementById('test_spelling').checked,
+            image_paths: JSON.stringify(selectedImages)
+          };
+          
+          const response = await fetch('/add', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(data)
+          });
+          
+          if (response.ok) {
+            window.location.href = '/';
+          } else {
+            throw new Error('Failed to add to Anki');
+          }
+        } catch (error) {
+          console.error('Error adding to Anki:', error);
+          errorDiv.innerHTML = 'Error adding to Anki';
+        } finally {
+          addButton.innerHTML = originalText;
+          addButton.disabled = false;
+        }
+      }
+
+      window.searchImages = searchImages;
+      window.selectImage = selectImage;
+      window.removeSelectedImage = removeSelectedImage;
+      window.addToAnki = addToAnki;
+    })();
+
+    // Initialize by searching images on page load
+    window.searchImages();
+  </script>
+</body>
+</html> 

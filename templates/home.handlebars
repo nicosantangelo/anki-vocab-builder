@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Anki Card Generator</title>
+  <style>
+    body { padding: 20px; font-family: Arial, sans-serif; }
+    form { max-width: 1000px; margin: 0 auto; }
+    .main-form select, .main-form input { margin: 10px 0; padding: 5px; width: 100%; }
+    .main-form button { padding: 10px; background: #4CAF50; color: white; border: none; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <form class="main-form" action="/search" method="GET" onsubmit="submitForm(event)">
+    <h1>Anki Card Generator</h1>
+    
+    <label for="word_query">Word to search:</label>
+    <input type="text" id="word_query" name="word_query" required>
+    
+    <label for="deck_name">Select Deck:</label>
+    <select id="deck_name" name="deck_name" required>
+      {{#each decks}}
+        <option value="{{this}}">{{this}}</option>
+      {{/each}}
+    </select>
+    
+    <label for="language">Select Language:</label>
+    <select id="language" name="language" required>
+      {{#each languages}}
+        <option value="{{this}}">{{this}}</option>
+      {{/each}}
+    </select>
+    
+    <button type="submit">Search</button>
+  </form>
+
+  <div id="result"></div>
+</body>
+
+<script>
+  (function() {
+    function submitForm(event) {
+      event.preventDefault();
+      const form = event.target;
+      const formData = new FormData(form);
+      const result = document.getElementById("result");
+      result.innerHTML = "Searching...";
+
+      const queryString = new URLSearchParams(formData).toString();
+      fetch("/search?" + queryString)
+      .then(response => response.text())
+      .then(html => {
+        setInnerHTML(result, html);
+      })
+      .catch(error => {
+        setInnerHTML(result, "Error: " + error);
+      });
+    }
+
+    function setInnerHTML(elm, html) {
+      elm.innerHTML = html;
+      
+      Array.from(elm.querySelectorAll("script"))
+        .forEach( oldScriptEl => {
+          const newScriptEl = document.createElement("script");
+          
+          Array.from(oldScriptEl.attributes).forEach( attr => {
+            newScriptEl.setAttribute(attr.name, attr.value) 
+          });
+          
+          const scriptText = document.createTextNode(oldScriptEl.innerHTML);
+          newScriptEl.appendChild(scriptText);
+          
+          oldScriptEl.parentNode.replaceChild(newScriptEl, oldScriptEl);
+      });
+    }
+
+    window.submitForm = submitForm;
+  })();
+</script>
+</html> 
